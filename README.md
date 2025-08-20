@@ -1,48 +1,48 @@
-# NigeriaNationalFloodPredictionSystemAll36StatesFctScalablePlatform Crew
+---
+license: mit
+title: Nigerian National Flood Prediction System
+sdk: streamlit
+emoji: 🌍
+colorFrom: blue
+colorTo: green
+pinned: false
+---
 
-Welcome to the NigeriaNationalFloodPredictionSystemAll36StatesFctScalablePlatform Crew project, powered by [crewAI](https://crewai.com). This template is designed to help you set up a multi-agent AI system with ease, leveraging the powerful and flexible framework provided by crewAI. Our goal is to enable your agents to collaborate effectively on complex tasks, maximizing their collective intelligence and capabilities.
 
-## Installation
+# 🌊 Nigerian National Flood Prediction System
 
-Ensure you have Python >=3.10 <3.14 installed on your system. This project uses [UV](https://docs.astral.sh/uv/) for dependency management and package handling, offering a seamless setup and execution experience.
+A comprehensive flood prediction and early warning system for Nigeria, providing:
 
-First, if you haven't already, install uv:
+- **Real-time flood risk assessment** for all Nigerian states
+- **Interactive prediction maps** with ML-based risk modeling
+- **Early warning alerts** via SMS/WhatsApp/email
+- **Multi-state data integration** and federal coordination
+- **Scalable architecture** for national deployment
 
-```bash
-pip install uv
-```
+## 🚀 Features
 
-Next, navigate to your project directory and install the dependencies:
+- Dynamic flood risk predictions using environmental data
+- Interactive dashboards for authorities and communities
+- Multi-channel communication system for alerts
+- National-scale architecture supporting all 36 states + FCT
 
-(Optional) Lock the dependencies and install them by using the CLI command:
-```bash
-crewai install
-```
-### Customizing
+## 📊 Usage
 
-**Add your `OPENAI_API_KEY` into the `.env` file**
+Select a Nigerian state from the sidebar to view:
+- Flood risk predictions and maps
+- Environmental data analysis
+- Early warning system configurations
+- Deployment recommendations
 
-- Modify `src/nigeria_national_flood_prediction_system___all_36_states_fct_scalable_platform/config/agents.yaml` to define your agents
-- Modify `src/nigeria_national_flood_prediction_system___all_36_states_fct_scalable_platform/config/tasks.yaml` to define your tasks
-- Modify `src/nigeria_national_flood_prediction_system___all_36_states_fct_scalable_platform/crew.py` to add your own logic, tools and specific args
-- Modify `src/nigeria_national_flood_prediction_system___all_36_states_fct_scalable_platform/main.py` to add custom inputs for your agents and tasks
+## 🛠️ Technology Stack
 
-## Running the Project
+- **Frontend:** Streamlit
+- **Mapping:** Folium, Plotly
+- **Data Processing:** Pandas, NumPy
+- **Machine Learning:** Scikit-learn
+- **Deployment:** Hugging Face Spaces
 
-To kickstart your crew of AI agents and begin task execution, run this from the root folder of your project:
-
-```bash
-$ crewai run
-```
-
-This command initializes the nigeria_national_flood_prediction_system___all_36_states_fct_scalable_platform Crew, assembling the agents and assigning them tasks as defined in your configuration.
-
-This example, unmodified, will run the create a `report.md` file with the output of a research on LLMs in the root folder.
-
-## Understanding Your Crew
-
-The nigeria_national_flood_prediction_system___all_36_states_fct_scalable_platform Crew is composed of multiple AI agents, each with unique roles, goals, and tools. These agents collaborate on a series of tasks, defined in `config/tasks.yaml`, leveraging their collective skills to achieve complex objectives. The `config/agents.yaml` file outlines the capabilities and configurations of each agent in your crew.
-
+---
 ## Support
 
 For support, questions, or feedback regarding the NigeriaNationalFloodPredictionSystemAll36StatesFctScalablePlatform Crew or crewAI.
