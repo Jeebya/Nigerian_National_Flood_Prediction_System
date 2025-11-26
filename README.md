@@ -6,7 +6,7 @@ emoji: 🌍
 colorFrom: blue
 colorTo: green
 pinned: false
-sdk_version: 1.48.1
+sdk_version: 1.51.0
 ---
 
 
