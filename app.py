@@ -1,13 +1,18 @@
-import streamlit as st
-import pandas as pd
+import random
+from datetime import datetime, timedelta
+
 import numpy as np
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from datetime import datetime, timedelta
-import random
+import streamlit as st
+
+# Assuming sample_data.py is in the same directory
 from sample_data import generate_sample_data, get_nigerian_states
 
-# Page configuration
+# -----------------------------------------------------------------------------
+# Configuration & Styling
+# -----------------------------------------------------------------------------
 st.set_page_config(
     page_title="Nigerian National Flood Prediction System",
     page_icon="🌊",
@@ -15,8 +20,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS
-st.markdown("""
+CUSTOM_CSS = """
 <style>
     .main-header {
         font-size: 2.5rem;
@@ -50,73 +54,34 @@ st.markdown("""
         border-radius: 10px;
     }
 </style>
-""", unsafe_allow_html=True)
+"""
 
-def main():
-    # Header
-    st.markdown('<h1 class="main-header">🌊 Nigerian National Flood Prediction System</h1>', unsafe_allow_html=True)
-    
-    # Sidebar
-    st.sidebar.image("https://flagcdn.com/w320/ng.png", width=200)
-    st.sidebar.title("🇳🇬 Nigeria Flood Prediction")
-    
-    # State selection
-    states = get_nigerian_states()
-    selected_state = st.sidebar.selectbox("Select State:", states)
-    
-    # Generate sample data for selected state
-    data = generate_sample_data(selected_state)
-    
-    # Main dashboard
-    col1, col2, col3, col4 = st.columns(4)
-    
-    with col1:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-        st.metric("🌧️ Rainfall (24h)", f"{data['rainfall']:.1f}mm", f"{data['rainfall_change']:+.1f}mm")
-        st.markdown('</div>', unsafe_allow_html=True)
-    
-    with col2:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-        st.metric("🌿 NDVI Index", f"{data['ndvi']:.2f}", f"{data['ndvi_change']:+.2f}")
-        st.markdown('</div>', unsafe_allow_html=True)
-    
-    with col3:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-        st.metric("📊 Flood Risk", f"{data['risk_level']}", f"{data['risk_probability']:.1f}%")
-        st.markdown('</div>', unsafe_allow_html=True)
-    
-    with col4:
-        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-        st.metric("🚨 Active Alerts", str(data['active_alerts']), "Updated now")
-        st.markdown('</div>', unsafe_allow_html=True)
-    
-    # Risk alert
-    risk_class = data['risk_level'].lower()
-    alert_class = f"alert-{risk_class}" if risk_class in ['high', 'medium', 'low'] else "alert-low"
-    
-    st.markdown(f'<div class="{alert_class}">', unsafe_allow_html=True)
-    st.markdown(f"**🚨 Current Risk Level for {selected_state}: {data['risk_level']}**")
-    st.markdown(f"Flood probability: {data['risk_probability']:.1f}% | Last updated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    st.markdown('</div>', unsafe_allow_html=True)
-    
-    # Tabs
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(["📊 Dashboard", "🗺️ Risk Maps", "📱 Alerts", "📈 Predictions", "🏛️ Federal"])
-    
-    with tab1:
-        show_dashboard(selected_state, data)
-    
-    with tab2:
-        show_risk_maps(selected_state, data)
-    
-    with tab3:
-        show_alerts(selected_state, data)
-    
-    with tab4:
-        show_predictions(selected_state, data)
-    
-    with tab5:
-        show_federal_coordination()
+# -----------------------------------------------------------------------------
+# Cached Data Functions (Optimized for Streamlit)
+# -----------------------------------------------------------------------------
+@st.cache_data
+def get_historical_data():
+    """Caches historical flood data so it isn't rebuilt on every re-run."""
+    return pd.DataFrame({
+        'Year': [2019, 2020, 2021, 2022, 2023],
+        'Flood Events': [3, 5, 2, 4, 6],
+        'Affected Population': [15000, 25000, 8000, 18000, 30000]
+    })
 
+@st.cache_data
+def get_state_coordinates():
+    """Returns static coordinates for map centers."""
+    return {
+        'Lagos': [6.5244, 3.3792],
+        'Kaduna': [10.5105, 7.4165],
+        'Kano': [12.0022, 8.5920],
+        'Rivers': [4.8156, 6.9478],
+        'Default': [9.0765, 8.6753]  # Center of Nigeria
+    }
+
+# -----------------------------------------------------------------------------
+# App Sections (Views)
+# -----------------------------------------------------------------------------
 def show_dashboard(state, data):
     st.subheader(f"📊 {state} Flood Risk Dashboard")
     
@@ -128,12 +93,13 @@ def show_dashboard(state, data):
         rainfall_data = [random.uniform(0, 50) for _ in range(7)]
         
         fig = px.line(
-            x=dates, y=rainfall_data,
+            x=dates, 
+            y=rainfall_data,
             title="7-Day Rainfall Pattern",
             labels={'x': 'Date', 'y': 'Rainfall (mm)'}
         )
         st.plotly_chart(fig, use_container_width=True)
-    
+        
     with col2:
         # Risk levels pie chart
         risk_data = {
@@ -146,35 +112,22 @@ def show_dashboard(state, data):
             title="Risk Distribution Across Areas"
         )
         st.plotly_chart(fig, use_container_width=True)
-    
+        
     # Historical data
     st.subheader("📈 Historical Flood Events")
-    historical_data = pd.DataFrame({
-        'Year': [2019, 2020, 2021, 2022, 2023],
-        'Flood Events': [3, 5, 2, 4, 6],
-        'Affected Population': [15000, 25000, 8000, 18000, 30000]
-    })
-    st.dataframe(historical_data, use_container_width=True)
+    historical_df = get_historical_data()
+    st.dataframe(historical_df, use_container_width=True)
 
 def show_risk_maps(state, data):
     st.subheader(f"🗺️ {state} Flood Risk Mapping")
     
-    # Simulated map coordinates for Nigerian states
-    coordinates = {
-        'Lagos': [6.5244, 3.3792],
-        'Kaduna': [10.5105, 7.4165],
-        'Kano': [12.0022, 8.5920],
-        'Rivers': [4.8156, 6.9478],
-        'Default': [9.0765, 8.6753]  # Center of Nigeria
-    }
-    
+    coordinates = get_state_coordinates()
     center = coordinates.get(state, coordinates['Default'])
     
-    # Create a sample map visualization
     st.markdown("**Interactive Flood Risk Map**")
     st.info(f"Showing flood risk zones for {state}. Red areas indicate high risk, yellow medium risk, green low risk.")
     
-    # Sample risk zones data
+    # Simulated risk zones data
     zones_data = pd.DataFrame({
         'Zone': [f'Zone {i+1}' for i in range(10)],
         'Latitude': [center[0] + random.uniform(-0.5, 0.5) for _ in range(10)],
@@ -202,9 +155,9 @@ def show_risk_maps(state, data):
     
     fig.update_layout(
         mapbox_style="open-street-map",
-        mapbox=dict(center=dict(lat=center[0], lon=center[1]))
+        mapbox=dict(center=dict(lat=center[0], lon=center[1])),
+        margin={"r":0,"t":40,"l":0,"b":0}
     )
-    
     st.plotly_chart(fig, use_container_width=True)
     
     # Risk zones table
@@ -225,16 +178,15 @@ def show_alerts(state, data):
                 st.warning(f"⚠️ {alert_type} - {location}")
         else:
             st.success("✅ No active alerts for this state")
-    
+            
     with col2:
         st.markdown("**📞 Communication Channels**")
         st.info("📱 SMS: 67% delivery rate")
         st.info("📲 WhatsApp: 89% delivery rate")
         st.info("📧 Email: 45% delivery rate")
         st.info("📻 Radio: 78% reach")
-    
+        
     st.subheader("📋 Alert Templates")
-    
     templates = {
         "High Risk": "🚨 URGENT: High flood risk detected in your area. Move to higher ground immediately. Follow evacuation routes. Stay tuned for updates.",
         "Medium Risk": "⚠️ WARNING: Moderate flood risk in your area. Prepare emergency supplies. Avoid low-lying areas. Monitor updates.",
@@ -244,13 +196,13 @@ def show_alerts(state, data):
     for risk_level, template in templates.items():
         with st.expander(f"{risk_level} Alert Template"):
             st.write(template)
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                st.button(f"📱 Send SMS", key=f"sms_{risk_level}")
-            with col2:
-                st.button(f"📲 Send WhatsApp", key=f"whatsapp_{risk_level}")
-            with col3:
-                st.button(f"📧 Send Email", key=f"email_{risk_level}")
+            btn_col1, btn_col2, btn_col3 = st.columns(3)
+            with btn_col1:
+                st.button("📱 Send SMS", key=f"sms_{risk_level}")
+            with btn_col2:
+                st.button("📲 Send WhatsApp", key=f"whatsapp_{risk_level}")
+            with btn_col3:
+                st.button("📧 Send Email", key=f"email_{risk_level}")
 
 def show_predictions(state, data):
     st.subheader(f"📈 {state} Flood Predictions")
@@ -263,56 +215,56 @@ def show_predictions(state, data):
     col1, col2 = st.columns(2)
     
     with col1:
-        # Flood probability prediction
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(
+        fig_prob = go.Figure()
+        fig_prob.add_trace(go.Scatter(
             x=dates, y=probabilities,
             mode='lines+markers',
             name='Flood Probability (%)',
             line=dict(color='red', width=3)
         ))
-        fig.update_layout(
+        fig_prob.update_layout(
             title="7-Day Flood Probability Forecast",
             xaxis_title="Date",
             yaxis_title="Probability (%)",
             height=400
         )
-        st.plotly_chart(fig, use_container_width=True)
-    
+        st.plotly_chart(fig_prob, use_container_width=True)
+        
     with col2:
-        # Rainfall prediction
-        fig = go.Figure()
-        fig.add_trace(go.Bar(
+        fig_rain = go.Figure()
+        fig_rain.add_trace(go.Bar(
             x=dates, y=rainfall_forecast,
             name='Predicted Rainfall (mm)',
             marker_color='blue'
         ))
-        fig.update_layout(
+        fig_rain.update_layout(
             title="7-Day Rainfall Forecast",
             xaxis_title="Date",
             yaxis_title="Rainfall (mm)",
             height=400
         )
-        st.plotly_chart(fig, use_container_width=True)
-    
+        st.plotly_chart(fig_rain, use_container_width=True)
+        
     # Model information
     st.subheader("🤖 Prediction Model Information")
     
-    col1, col2, col3 = st.columns(3)
-    with col1:
+    m_col1, m_col2, m_col3 = st.columns(3)
+    with m_col1:
         st.metric("Model Accuracy", "87.3%", "+2.1%")
-    with col2:
+    with m_col2:
         st.metric("Data Sources", "15", "+3")
-    with col3:
+    with m_col3:
         st.metric("Last Update", "2 hours ago", "")
-    
-    st.markdown("**Model Features:**")
-    st.markdown("- Rainfall patterns and intensity")
-    st.markdown("- NDVI vegetation indices")
-    st.markdown("- Topographical risk factors")
-    st.markdown("- Historical flood data")
-    st.markdown("- Soil moisture levels")
-    st.markdown("- River water levels")
+        
+    st.markdown("""
+    **Model Features:**
+    * Rainfall patterns and intensity
+    * NDVI vegetation indices
+    * Topographical risk factors
+    * Historical flood data
+    * Soil moisture levels
+    * River water levels
+    """)
 
 def show_federal_coordination():
     st.subheader("🏛️ Federal Coordination Framework")
@@ -331,7 +283,7 @@ def show_federal_coordination():
         ]
         for agency in agencies:
             st.markdown(f"✅ {agency}")
-    
+            
     with col2:
         st.markdown("**📊 National Statistics**")
         national_stats = {
@@ -344,11 +296,10 @@ def show_federal_coordination():
         }
         for stat, value in national_stats.items():
             st.metric(stat, value)
-    
+            
     # National deployment status
     st.subheader("🗺️ National Deployment Status")
     
-    # Simulated state deployment data
     states = get_nigerian_states()
     deployment_status = []
     for state in states:
@@ -360,15 +311,83 @@ def show_federal_coordination():
             'Coverage (%)': coverage,
             'Last Update': datetime.now().strftime('%Y-%m-%d')
         })
-    
+        
     deployment_df = pd.DataFrame(deployment_status)
     st.dataframe(deployment_df, use_container_width=True)
     
     # Summary charts
     status_counts = deployment_df['Status'].value_counts()
-    fig = px.pie(values=status_counts.values, names=status_counts.index, 
-                 title="National Deployment Status Distribution")
+    fig = px.pie(
+        values=status_counts.values, 
+        names=status_counts.index, 
+        title="National Deployment Status Distribution"
+    )
     st.plotly_chart(fig, use_container_width=True)
+
+# -----------------------------------------------------------------------------
+# Main Execution
+# -----------------------------------------------------------------------------
+def main():
+    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.markdown('<h1 class="main-header">🌊 Nigerian National Flood Prediction System</h1>', unsafe_allow_html=True)
+    
+    # Sidebar
+    st.sidebar.image("https://flagcdn.com/w320/ng.png", width=200)
+    st.sidebar.title("🇳🇬 Nigeria Flood Prediction")
+    
+    # State selection
+    states = get_nigerian_states()
+    selected_state = st.sidebar.selectbox("Select State:", states)
+    
+    # Generate sample data for selected state
+    data = generate_sample_data(selected_state)
+    
+    # Top metrics dashboard
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+        st.metric("🌧️ Rainfall (24h)", f"{data['rainfall']:.1f}mm", f"{data['rainfall_change']:+.1f}mm")
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+    with col2:
+        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+        st.metric("🌿 NDVI Index", f"{data['ndvi']:.2f}", f"{data['ndvi_change']:+.2f}")
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+    with col3:
+        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+        st.metric("📊 Flood Risk", f"{data['risk_level']}", f"{data['risk_probability']:.1f}%")
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+    with col4:
+        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+        st.metric("🚨 Active Alerts", str(data['active_alerts']), "Updated now")
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+    # Risk alert banner
+    risk_class = data['risk_level'].lower()
+    alert_class = f"alert-{risk_class}" if risk_class in ['high', 'medium', 'low'] else "alert-low"
+    
+    st.markdown(f'<div class="{alert_class}">', unsafe_allow_html=True)
+    st.markdown(f"**🚨 Current Risk Level for {selected_state}: {data['risk_level']}**")
+    st.markdown(f"Flood probability: {data['risk_probability']:.1f}% | Last updated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    st.markdown('</div>', unsafe_allow_html=True)
+    st.write("") # Adds a tiny bit of spacing before tabs
+    
+    # Tab navigation
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(["📊 Dashboard", "🗺️ Risk Maps", "📱 Alerts", "📈 Predictions", "🏛️ Federal"])
+    
+    with tab1:
+        show_dashboard(selected_state, data)
+    with tab2:
+        show_risk_maps(selected_state, data)
+    with tab3:
+        show_alerts(selected_state, data)
+    with tab4:
+        show_predictions(selected_state, data)
+    with tab5:
+        show_federal_coordination()
 
 if __name__ == "__main__":
     main()
