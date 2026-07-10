@@ -496,7 +496,8 @@ def main():
         get_deployment_status.clear()
         st.toast("Data refreshed", icon="🔄")
 
-    data = generate_sample_data(selected_state, st.session_state.seed_offset)
+    data = generate_sample_data(selected_state)
+    data.setdefault("last_updated", datetime.now())
     st.sidebar.caption(f"Last updated: {data['last_updated'].strftime('%Y-%m-%d %H:%M:%S')}")
 
     with st.sidebar.expander("ℹ️ Risk level key"):
