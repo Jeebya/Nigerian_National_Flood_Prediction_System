@@ -472,3 +472,31 @@ from src.nipost_service import NIPOSTAddressService, evaluate_disaster_vulnerabi
 # Call it anywhere within your dashboard UI sections
 service = NIPOSTAddressService()
 geo = service.resolve_postcode("820001")
+import streamlit as st
+from src.nipost_service import NIPOSTAddressService
+from src.hydro_met_service import HydroMetService
+
+st.title("🌊 Nigerian National Flood Prediction System (Project Sentinel)")
+
+# 1. Initialize Services
+postcode_svc = NIPOSTAddressService()
+hydromet_svc = HydroMetService()
+
+# 2. User Input
+postcode = st.sidebar.text_input("Enter NIPOST Postcode", value="820001", max_chars=6)
+geo = postcode_svc.resolve_postcode(postcode)
+
+st.sidebar.markdown(f"**State:** {geo['state']} | **LGA:** {geo['lga']}")
+st.sidebar.markdown(f"**Elevation:** {geo['elevation_m']} m")
+
+# 3. Pull Live Hydro-Met Data
+met_data = hydromet_svc.fetch_rainfall_forecast(geo["latitude"], geo["longitude"])
+nihsa_data = hydromet_svc.evaluate_nihsa_basin_status(geo["state"], geo["lga"])
+
+# 4. Display Unified Intelligence Metrics
+col1, col2, col3 = st.columns(3)
+col1.metric("NiMet 24h Rainfall", f"{met_data['rainfall_24h_mm']} mm", delta=met_data['flash_flood_risk'])
+col2.metric("Soil Moisture Index", f"{met_data['soil_moisture_index']} m³/m³")
+col3.metric("NIHSA Baseline Status", nihsa_data["nihsa_afo_category"])
+
+st.info(f"**Data Telemetry Source:** {met_data['source']} | **NIHSA Advisory:** {nihsa_data['buffer_action']}")
