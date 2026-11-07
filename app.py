@@ -500,3 +500,45 @@ col2.metric("Soil Moisture Index", f"{met_data['soil_moisture_index']} m³/m³")
 col3.metric("NIHSA Baseline Status", nihsa_data["nihsa_afo_category"])
 
 st.info(f"**Data Telemetry Source:** {met_data['source']} | **NIHSA Advisory:** {nihsa_data['buffer_action']}")
+import os
+import africastalking
+import streamlit as st
+
+def send_flood_sms(phone_numbers: list, message: str):
+    """Initializes Africa's Talking and broadcasts an SMS alert."""
+    username = os.getenv("AT_USERNAME", "sandbox")
+    api_key = os.getenv("AT_API_KEY")
+
+    if not api_key:
+        return False, "Missing AT_API_KEY in Space Secrets."
+
+    # Initialize SDK
+    africastalking.initialize(username, api_key)
+    sms = africastalking.SMS
+
+    # Convert Nigerian numbers (e.g., 080... to +23480...)
+    recipients = [
+        "+234" + num.strip().lstrip("0") if not num.strip().startswith("+") else num.strip()
+        for num in phone_numbers
+    ]
+
+    try:
+        response = sms.send(message, recipients)
+        return True, response
+    except Exception as e:
+        return False, str(e)
+        # NiMet Alert Condition: 24h rainfall >= 65 mm
+if rainfall_val >= 65.0:
+    st.error(f"🚨 Flash Flood Warning Active! Rainfall: {rainfall_val} mm")
+
+    phone_input = st.text_input("Responder Phone Numbers (comma-separated)", "08037392429, 08067558709")
+    
+    if st.button("Send Emergency SMS"):
+        msg = f"NEMA/NiMet ALERT: Critical flood risk in {geo['lga']}, {geo['state']} ({geo['postcode']}). Rainfall: {rainfall_val}mm. Evacuate low terrain."
+        numbers = [n.strip() for n in phone_input.split(",") if n.strip()]
+        
+        success, details = send_flood_sms(numbers, msg)
+        if success:
+            st.success("Emergency SMS sent successfully!")
+        else:
+            st.error(f"Failed to send: {details}")
