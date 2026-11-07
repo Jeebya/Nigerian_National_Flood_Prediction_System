@@ -466,3 +466,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+    import streamlit as st
+from src.nipost_service import NIPOSTAddressService, evaluate_disaster_vulnerability
+
+# Call it anywhere within your dashboard UI sections
+service = NIPOSTAddressService()
+geo = service.resolve_postcode("820001")
