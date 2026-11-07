@@ -201,7 +201,7 @@ def show_risk_maps(state, data, seed_offset):
         col.markdown(f"<span style='color:{RISK_COLORS[level]}'>●</span> **{level} risk**", unsafe_allow_html=True)
 
     with st.spinner("Loading risk zones…"):
-        fig = px.scatter_mapbox(
+        fig = px.scatter_map:
             zones_data, lat="Latitude", lon="Longitude",
             color="Risk Level", size="Population", hover_name="Zone",
             hover_data={"Population": True, "Latitude": False, "Longitude": False},
