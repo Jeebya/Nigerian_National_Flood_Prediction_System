@@ -233,6 +233,95 @@ def fetch_7day_historical_features(lat: float, lon: float, target_date: str, ris
     et0_7d = float(np.nansum(et0))
     month = end_dt.month
 
-    return {
+    r    return {
         "rain_1d": float(precip[-1]),
-        "rain_3d_sum": float(np.nansum(precip[-3:])
+        "rain_3d_sum": float(np.nansum(precip[-3:])),
+        "rain_7d_sum": rain_7d,
+        "max_daily_rain_7d": float(np.nanmax(precip)),
+        "water_balance_7d": rain_7d - et0_7d,
+        "soil_moisture_7d_mean": float(np.nanmean(soil)),
+        "soil_moisture_latest": float(np.nanmean(soil[-24:])),
+        "temp_max_7d_mean": float(np.nanmean(tmax)),
+        "basin_risk_tier": int(risk_tier),
+        "month_sin": float(np.sin(2 * np.pi * month / 12.0)),
+        "month_cos": float(np.cos(2 * np.pi * month / 12.0)),
+    }
+
+
+def fetch_7day_live_forecast(state: str, lga: str) -> pd.DataFrame:
+    lat, lon, risk_tier = resolve_lga_coordinates(state, lga)
+    resp = requests.get(
+        "https://api.open-meteo.com/v1/forecast",
+        params={
+            "latitude": lat,
+            "longitude": lon,
+            "past_days": 6,
+            "forecast_days": 7,
+            "daily": "precipitation_sum,et0_fao_evapotranspiration,temperature_2m_max",
+            "hourly": "soil_moisture_0_to_7cm",
+            "timezone": "Africa/Lagos",
+        },
+        timeout=15,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+
+    daily = payload["daily"]
+    dates = daily["time"]
+    precip = np.array(daily["precipitation_sum"], dtype=float)
+    et0 = np.array(daily["et0_fao_evapotranspiration"], dtype=float)
+    tmax = np.array(daily["temperature_2m_max"], dtype=float)
+    hourly_soil = np.array(payload["hourly"]["soil_moisture_0_to_7cm"], dtype=float)
+    total_days = len(dates)
+    daily_soil = hourly_soil[: total_days * 24].reshape(total_days, 24).mean(axis=1)
+
+    rows = []
+    for day_idx in range(total_days - 7, total_days):
+        win_start = max(0, day_idx - 6)
+        p_win = precip[win_start : day_idx + 1]
+        e_win = et0[win_start : day_idx + 1]
+        s_win = daily_soil[win_start : day_idx + 1]
+        month = datetime.strptime(dates[day_idx], "%Y-%m-%d").month
+
+        rows.append({
+            "date": dates[day_idx],
+            "rain_1d": float(precip[day_idx]),
+            "rain_3d_sum": float(np.nansum(precip[max(0, day_idx - 2) : day_idx + 1])),
+            "rain_7d_sum": float(np.nansum(p_win)),
+            "max_daily_rain_7d": float(np.nanmax(p_win)),
+            "water_balance_7d": float(np.nansum(p_win) - np.nansum(e_win)),
+            "soil_moisture_7d_mean": float(np.nanmean(s_win)),
+            "soil_moisture_latest": float(daily_soil[day_idx]),
+            "temp_max_7d_mean": float(np.nanmean(tmax[win_start : day_idx + 1])),
+            "basin_risk_tier": int(risk_tier),
+            "month_sin": float(np.sin(2 * np.pi * month / 12.0)),
+            "month_cos": float(np.cos(2 * np.pi * month / 12.0)),
+        })
+    return pd.DataFrame(rows)
+
+
+def build_training_dataset(
+    events_csv: str | None = None,
+    output_csv: str = "data/training_features.csv",
+    sleep_sec: float = 0.2,
+) -> pd.DataFrame:
+    events_df = load_historical_events(events_csv)
+    feature_rows = []
+
+    for _, row in events_df.iterrows():
+        try:
+            lat, lon, tier = resolve_lga_coordinates(row["state"], row["lga"])
+            feats = fetch_7day_historical_features(lat, lon, row["event_date"], tier)
+            feats["state"] = row["state"]
+            feats["lga"] = row["lga"]
+            feats["event_date"] = row["event_date"]
+            feats["flood_occurred"] = int(row["flood_occurred"])
+            feature_rows.append(feats)
+            time.sleep(sleep_sec)
+        except Exception as exc:
+            print(f"Skipping {row['lga']}, {row['state']} ({row['event_date']}): {exc}")
+
+    df = pd.DataFrame(feature_rows)
+    Path(output_csv).parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(output_csv, index=False)
+    return df
