@@ -1,55 +1,53 @@
 ---
-license: mit
 title: Nigerian National Flood Prediction System
-sdk: streamlit
-emoji: 🌍
+emoji: 🌊
 colorFrom: blue
 colorTo: green
-pinned: false
+sdk: streamlit
 sdk_version: 1.51.0
+app_file: app.py
+pinned: false
+license: mit
 ---
 
+# 🌊 Nigerian National Flood Prediction System (pilot)
 
-# 🌊 Nigerian National Flood Prediction System
+A flood early-warning dashboard for Nigeria, developed as a TETFAIR project. Enter a NIPOST postcode or choose a state to see rainfall, soil moisture and a 7-day flood risk indicator for that location.
 
-A comprehensive flood prediction and early warning system for Nigeria, providing:
+## What works today
 
-- **Real-time flood risk assessment** for all Nigerian states
-- **Interactive prediction maps** with ML-based risk modeling
-- **Early warning alerts** via SMS/WhatsApp/email
-- **Multi-state data integration** and federal coordination
-- **Scalable architecture** for national deployment
+- **Live rainfall and soil moisture.** The past 7 days and the next 7 days for any location in Nigeria, from the Open-Meteo forecast API.
+- **Location by postcode or state.** All 36 states and the FCT (at the state capital), plus a growing list of NIPOST postcode prefixes.
+- **Rule-based risk indicator.** Low, Medium or High from daily rainfall (25 mm and 65 mm thresholds), raised one level when topsoil is saturated. These are pilot thresholds to be calibrated with NiMet and NIHSA.
+- **SMS dispatch** through Africa's Talking, protected by an operator password.
 
-## 🚀 Features
+## In development
 
-- Dynamic flood risk predictions using environmental data
-- Interactive dashboards for authorities and communities
-- Multi-channel communication system for alerts
-- National-scale architecture supporting all 36 states + FCT
+- A machine-learning flood model trained on NIHSA historical flood records, with a time-based backtest. Accuracy will be published once it has been tested.
+- Real flood-zone mapping. The risk map currently shows clearly labelled demo zones.
+- Alerts in Hausa, Yoruba, Igbo and Pidgin, reviewed by native speakers.
 
-## 📊 Usage
+## Space secrets
 
-Select a Nigerian state from the sidebar to view:
-- Flood risk predictions and maps
-- Environmental data analysis
-- Early warning system configurations
-- Deployment recommendations
+| Secret | Purpose |
+|---|---|
+| `DISPATCH_PASSWORD` | Unlocks SMS sending. If not set, sending is switched off. |
+| `AT_USERNAME` | Africa's Talking username (`sandbox` for testing). |
+| `AT_API_KEY` | Africa's Talking API key. |
+| `AT_SENDER_ID` | Optional approved sender ID. |
 
-## 🛠️ Technology Stack
+## Disclaimer
 
-- **Frontend:** Streamlit
-- **Mapping:** Folium, Plotly
-- **Data Processing:** Pandas, NumPy
-- **Machine Learning:** Scikit-learn
-- **Deployment:** Hugging Face Spaces
+This is a research and demonstration system, not an official warning service. For official flood warnings, follow NEMA, NiMet and NIHSA.
 
----
+## Technology
+
+Streamlit, Pandas, NumPy, Plotly, Open-Meteo API, Africa's Talking.
+
 ## Support
 
-For support, questions, or feedback regarding the NigeriaNationalFloodPredictionSystem.
-This Space is missing an app file. An app file is required for the Space to build and run properly.
--  +2348067558709
+- +2348067558709
 - greentimeinvestmentlimited@gmail.com
 - www.gtil.ng
 
-Let's create a sustainable solution together with the powe of Green Technology
+Let's create a sustainable solution together with the power of green technology.
