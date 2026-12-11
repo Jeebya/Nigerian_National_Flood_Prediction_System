@@ -32,14 +32,24 @@ def classify_severity(prob: float) -> str:
     return "Low"
 
 
+def _resolve_existing_path(primary: str, fallback: str) -> Path:
+    p1 = Path(primary)
+    if p1.exists():
+        return p1
+    p2 = Path(fallback)
+    if p2.exists():
+        return p2
+    return p1
+
+
 class FloodPredictionEngine:
     def __init__(
         self,
         model_path: str = "models/flood_ensemble.joblib",
         metrics_path: str = "models/metrics.json",
     ):
-        self.model_path = Path(model_path)
-        self.metrics_path = Path(metrics_path)
+        self.model_path = _resolve_existing_path(model_path, "flood_ensemble.joblib")
+        self.metrics_path = _resolve_existing_path(metrics_path, "metrics.json")
         self.model = None
         self.metrics = {}
 
@@ -55,10 +65,11 @@ class FloodPredictionEngine:
         force_rebuild: bool = False,
     ) -> dict:
         """Train ensemble model, run 5-fold CV, and persist model + validation metrics."""
-        if Path(features_csv).exists() and not force_rebuild:
-            df = pd.read_csv(features_csv)
+        resolved_features = _resolve_existing_path(features_csv, "training_features.csv")
+        if resolved_features.exists() and not force_rebuild:
+            df = pd.read_csv(resolved_features)
         else:
-            df = build_training_dataset(events_csv=events_csv, output_csv=features_csv)
+            df = build_training_dataset(events_csv=events_csv, output_csv=str(resolved_features))
 
         X = df[FEATURE_COLUMNS].fillna(0.0)
         y = df["flood_occurred"].astype(int)
@@ -94,6 +105,7 @@ class FloodPredictionEngine:
             "recall": round(float(cv_results["test_recall"].mean()), 4),
             "f1_score": round(float(cv_results["test_f1"].mean()), 4),
         }
+        self.metrics_path.parent.mkdir(parents=True, exist_ok=True)
         self.metrics_path.write_text(json.dumps(self.metrics, indent=2))
         return self.metrics
 
