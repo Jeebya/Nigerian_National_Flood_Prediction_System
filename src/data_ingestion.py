@@ -233,7 +233,7 @@ def fetch_7day_historical_features(lat: float, lon: float, target_date: str, ris
     et0_7d = float(np.nansum(et0))
     month = end_dt.month
 
-        return {
+    return {
         "rain_1d": float(precip[-1]),
         "rain_3d_sum": float(np.nansum(precip[-3:])),
         "rain_7d_sum": rain_7d,
