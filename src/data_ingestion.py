@@ -258,7 +258,7 @@ def fetch_7day_live_forecast(state: str, lga: str) -> pd.DataFrame:
             "past_days": 6,
             "forecast_days": 7,
             "daily": "precipitation_sum,et0_fao_evapotranspiration,temperature_2m_max",
-            "hourly": "soil_moisture_0_to_7cm",
+            "hourly": "soil_moisture_0_to_1cm",
             "timezone": "Africa/Lagos",
         },
         timeout=15,
@@ -271,9 +271,11 @@ def fetch_7day_live_forecast(state: str, lga: str) -> pd.DataFrame:
     precip = np.array(daily["precipitation_sum"], dtype=float)
     et0 = np.array(daily["et0_fao_evapotranspiration"], dtype=float)
     tmax = np.array(daily["temperature_2m_max"], dtype=float)
-    hourly_soil = np.array(payload["hourly"]["soil_moisture_0_to_7cm"], dtype=float)
+
+    hourly_soil = np.array(payload["hourly"]["soil_moisture_0_to_1cm"], dtype=float)
     total_days = len(dates)
-    daily_soil = hourly_soil[: total_days * 24].reshape(total_days, 24).mean(axis=1)
+    reshaped = hourly_soil[: total_days * 24].reshape(total_days, 24)
+    daily_soil = np.where(np.all(np.isnan(reshaped), axis=1), 0.16, np.nanmean(reshaped, axis=1))
 
     rows = []
     for day_idx in range(total_days - 7, total_days):
@@ -285,7 +287,7 @@ def fetch_7day_live_forecast(state: str, lga: str) -> pd.DataFrame:
 
         rows.append({
             "date": dates[day_idx],
-            "rain_1d": float(precip[day_idx]),
+            "rain_1d": float(np.nan_to_num(precip[day_idx], nan=0.0)),
             "rain_3d_sum": float(np.nansum(precip[max(0, day_idx - 2) : day_idx + 1])),
             "rain_7d_sum": float(np.nansum(p_win)),
             "max_daily_rain_7d": float(np.nanmax(p_win)),
