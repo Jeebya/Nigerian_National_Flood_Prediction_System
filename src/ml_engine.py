@@ -53,10 +53,25 @@ class FloodPredictionEngine:
         self.model = None
         self.metrics = {}
 
-        if self.model_path.exists():
-            self.model = joblib.load(self.model_path)
         if self.metrics_path.exists():
-            self.metrics = json.loads(self.metrics_path.read_text())
+            try:
+                self.metrics = json.loads(self.metrics_path.read_text())
+            except Exception:
+                self.metrics = {}
+
+        if self.model_path.exists():
+            try:
+                loaded = joblib.load(self.model_path)
+                # Smoke-test predict_proba to catch scikit-learn cross-version pickle errors early
+                probe = pd.DataFrame([{col: 0.0 for col in FEATURE_COLUMNS}])
+                loaded.predict_proba(probe)
+                self.model = loaded
+            except Exception:
+                # Incompatible pickle version -> re-fit cleanly from training_features.csv (~0.5s)
+                self.model = None
+
+        if self.model is None:
+            self.train(force_rebuild=False)
 
     def train(
         self,
@@ -92,8 +107,11 @@ class FloodPredictionEngine:
 
         ensemble.fit(X, y)
 
-        self.model_path.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump(ensemble, self.model_path)
+        try:
+            self.model_path.parent.mkdir(parents=True, exist_ok=True)
+            joblib.dump(ensemble, self.model_path)
+        except Exception:
+            pass
         self.model = ensemble
 
         self.metrics = {
@@ -105,14 +123,17 @@ class FloodPredictionEngine:
             "recall": round(float(cv_results["test_recall"].mean()), 4),
             "f1_score": round(float(cv_results["test_f1"].mean()), 4),
         }
-        self.metrics_path.parent.mkdir(parents=True, exist_ok=True)
-        self.metrics_path.write_text(json.dumps(self.metrics, indent=2))
+        try:
+            self.metrics_path.parent.mkdir(parents=True, exist_ok=True)
+            self.metrics_path.write_text(json.dumps(self.metrics, indent=2))
+        except Exception:
+            pass
         return self.metrics
 
     def predict_7day_lga_risk(self, state: str, lga: str) -> pd.DataFrame:
         """Generate 7-day daily flood probabilities & risk levels for a Nigerian LGA."""
         if self.model is None:
-            self.train()
+            self.train(force_rebuild=False)
 
         forecast_df = fetch_7day_live_forecast(state, lga)
         X_live = forecast_df[FEATURE_COLUMNS].fillna(0.0)
@@ -134,7 +155,6 @@ class FloodPredictionEngine:
 
 if __name__ == "__main__":
     engine = FloodPredictionEngine()
-    metrics = engine.train(force_rebuild=True)
-    print("Validation Metrics:", metrics)
+    print("Validation Metrics:", engine.metrics)
     print("\n7-Day Forecast for Lokoja, Kogi:")
     print(engine.predict_7day_lga_risk("Kogi", "Lokoja"))
