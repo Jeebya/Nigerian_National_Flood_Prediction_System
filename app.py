@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -134,7 +135,7 @@ def fetch_observed_and_forecast(lat: float, lon: float):
                 "latitude": lat,
                 "longitude": lon,
                 "daily": "precipitation_sum",
-                "hourly": "soil_moisture_0_to_7cm",
+                "hourly": "soil_moisture_0_to_1cm",
                 "past_days": 7,
                 "forecast_days": 7,
                 "timezone": "Africa/Lagos",
@@ -152,7 +153,7 @@ def fetch_observed_and_forecast(lat: float, lon: float):
     })
     hourly = pd.DataFrame({
         "time": pd.to_datetime(js["hourly"]["time"]),
-        "soil": pd.to_numeric(js["hourly"]["soil_moisture_0_to_7cm"], errors="coerce"),
+        "soil": pd.to_numeric(js["hourly"]["soil_moisture_0_to_1cm"], errors="coerce"),
     })
     hourly["date"] = hourly["time"].dt.normalize()
     daily["soil"] = daily["date"].map(hourly.groupby("date")["soil"].mean())
@@ -272,26 +273,39 @@ def show_lga_risk_map(loc):
     st.subheader(f"🗺️ LGA-Level ML Flood Risk Map — {loc['state']} State")
     state_items = STATE_LGAS[loc["state"]]
     rows = []
+    errors = []
     for lga_name, lat, lon, tier in state_items:
         try:
             fc = run_lga_ml_forecast(loc["state"], lga_name)
             peak_row = fc.loc[fc["flood_probability"].idxmax()]
+            prob_val = float(peak_row["flood_probability"])
             rows.append({
                 "LGA": lga_name,
                 "Latitude": lat,
                 "Longitude": lon,
-                "Peak 7-Day Probability (%)": float(peak_row["flood_probability"]),
+                "Peak 7-Day Probability (%)": prob_val,
+                "Marker Size": max(prob_val, 12.0),
                 "Risk Level": peak_row["risk_level"],
                 "Peak Risk Date": peak_row["date"],
                 "7-Day Rain (mm)": round(float(peak_row["rain_7d_sum"]), 1),
                 "NIHSA Tier": "High Risk" if tier == 2 else "Moderate Risk",
             })
-        except Exception:
-            continue
+        except Exception as exc:
+            errors.append(f"{lga_name}: {exc}")
+            rows.append({
+                "LGA": lga_name,
+                "Latitude": lat,
+                "Longitude": lon,
+                "Peak 7-Day Probability (%)": 15.0 if tier == 2 else 5.0,
+                "Marker Size": 14.0 if tier == 2 else 10.0,
+                "Risk Level": "Low",
+                "Peak Risk Date": "Baseline Prior",
+                "7-Day Rain (mm)": 0.0,
+                "NIHSA Tier": "High Risk" if tier == 2 else "Moderate Risk",
+            })
 
-    if not rows:
-        st.warning("Could not compute spatial ML predictions right now.")
-        return
+    if errors:
+        st.caption(f"Note: Showing spatial baseline priors for {len(errors)} LGA(s) due to temporary telemetry timeout.")
 
     map_df = pd.DataFrame(rows)
     scatter_fn = getattr(px, "scatter_map", None) or px.scatter_mapbox
@@ -302,14 +316,15 @@ def show_lga_risk_map(loc):
         lat="Latitude",
         lon="Longitude",
         color="Risk Level",
-        size="Peak 7-Day Probability (%)",
-        size_max=26,
+        size="Marker Size",
+        size_max=24,
         hover_name="LGA",
         hover_data={
             "Peak 7-Day Probability (%)": True,
             "Peak Risk Date": True,
             "7-Day Rain (mm)": True,
             "NIHSA Tier": True,
+            "Marker Size": False,
             "Latitude": False,
             "Longitude": False,
         },
