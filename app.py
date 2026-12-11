@@ -268,8 +268,7 @@ def show_overview_and_history(loc, wx, history_df):
         )[["Date", "LGA", "People Affected (NEMA/OCHA)"]]
         st.dataframe(disp, use_container_width=True, hide_index=True)
 
-
-def show_lga_risk_map(loc):
+    def show_lga_risk_map(loc):
     st.subheader(f"🗺️ LGA-Level ML Flood Risk Map — {loc['state']} State")
     state_items = STATE_LGAS[loc["state"]]
     rows = []
@@ -412,4 +411,167 @@ def show_multilingual_alerts(loc, ml_fc):
     else:
         peak_level, peak_prob, peak_date = "Low", 10.0, "N/A"
 
-    st.
+    st.info(
+        f"7-Day Peak Risk for **{loc['lga']} LGA, {loc['state']}**: "
+        f"**{peak_level}** ({peak_prob:.1f}% on {peak_date})"
+    )
+
+    col_lang, col_tier = st.columns(2)
+    with col_lang:
+        lang = st.selectbox("Alert Language (2G Feature-Phone Ready)", list(MULTILINGUAL_TEMPLATES.keys()))
+    with col_tier:
+        alert_tier = st.selectbox("Advisory Severity Template", RISK_ORDER, index=RISK_ORDER.index(peak_level))
+
+    draft_msg = MULTILINGUAL_TEMPLATES[lang][alert_tier].format(
+        lga=loc["lga"], state=loc["state"], prob=f"{peak_prob:.0f}"
+    )[:SMS_MAX_CHARS]
+
+    message = st.text_area(
+        "Localized SMS Advisory (160-character 2G GSM compliant)",
+        value=draft_msg,
+        max_chars=SMS_MAX_CHARS,
+    )
+    st.caption(f"Character count: {len(message)}/{SMS_MAX_CHARS} characters ({lang})")
+
+    st.divider()
+    if not dispatcher_unlocked():
+        return
+
+    numbers_raw = st.text_area(
+        "Recipient mobile numbers (comma or new line separated)",
+        placeholder="0803 000 0000, 0806 000 0000",
+    )
+    parsed = [n for n in re.split(r"[,\n]", numbers_raw) if n.strip()]
+    valid = list(dict.fromkeys([v for v in (normalise_ng_number(n) for n in parsed) if v]))
+    invalid = [n.strip() for n in parsed if not normalise_ng_number(n)]
+
+    if invalid:
+        st.warning("Invalid Nigerian mobile numbers skipped: " + ", ".join(invalid))
+
+    wait = SMS_COOLDOWN_SECONDS - (time.time() - st.session_state.get("last_send", 0))
+    blocked = not valid or not message.strip() or len(valid) > SMS_MAX_RECIPIENTS or wait > 0
+    confirm = st.checkbox(f"Confirm dispatch to {len(valid)} verified recipient(s).")
+
+    if st.button("Send Multilingual SMS Alert", type="primary", disabled=blocked or not confirm, use_container_width=True):
+        with st.spinner("Dispatching via Africa's Talking SMS Gateway..."):
+            ok, details = send_sms(valid, message.strip())
+        st.session_state.last_send = time.time()
+        if ok:
+            st.success(f"Dispatched to {len(valid)} recipient(s).")
+            with st.expander("Gateway Response"):
+                st.json(details)
+        else:
+            st.error(f"SMS dispatch failed: {details}")
+
+
+def show_project_status():
+    st.subheader("🏛️ Project Sentinel • System Architecture & Institutional Status")
+    st.markdown(
+        "**Lead Host Institution:** Federal College of Agriculture and Technology, Nabanje (TETFAIR 2027)\n\n"
+        "**Research & Engineering Team:** Sada Dansabo (Team Lead), Mus'ab Abdussamad Umar (Assistant Technical Lead), "
+        "Umar Faruk Lawal (Business Development Lead)"
+    )
+    st.divider()
+    status = pd.DataFrame(
+        [
+            ("NEMA / UN OCHA Historical Dataset", "Live", "114+ normalized LGA flood records (2022–2025) integrated"),
+            ("Ensemble ML Forecasting Engine", "Live", "Soft-voting Random Forest + Gradient Boosting (11 features)"),
+            ("State & LGA Spatial Coverage", "Live", "All 36 States + FCT with priority flood-basin LGAs"),
+            ("Live Weather & Soil Telemetry", "Live", "Open-Meteo 7-day trailing + 7-day forecast window"),
+            ("Multilingual 2G SMS Templates", "Live", "English, Hausa, Yoruba, Igbo & Nigerian Pidgin (≤160 chars)"),
+            ("Africa's Talking SMS Gateway", "Live (Protected)", "Operator password-protected live & sandbox dispatch"),
+        ],
+        columns=["System Module", "Status", "Implementation Details"],
+    )
+    st.dataframe(status, use_container_width=True, hide_index=True)
+
+
+# -----------------------------------------------------------------------------
+# Main Application Entrypoint
+# -----------------------------------------------------------------------------
+def main():
+    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+    st.sidebar.title("🇳🇬 Project Sentinel")
+    st.sidebar.caption("Nigerian Flood Predictive Intelligence System")
+
+    state = st.sidebar.selectbox("Select State", STATES, index=STATES.index("Kogi"))
+    lga_options = [item[0] for item in STATE_LGAS[state]]
+    selected_lga = st.sidebar.selectbox("Select Local Government Area (LGA)", lga_options)
+
+    lat, lon, tier = next(
+        (la, lo, tr) for lg, la, lo, tr in STATE_LGAS[state] if lg == selected_lga
+    )
+    loc = {"state": state, "lga": selected_lga, "lat": lat, "lon": lon, "tier": tier}
+
+    if st.sidebar.button("🔄 Refresh Live Telemetry", use_container_width=True):
+        fetch_observed_and_forecast.clear()
+        run_lga_ml_forecast.clear()
+        st.toast("Live telemetry & ML forecast refreshed", icon="🔄")
+
+    history_df = load_nema_history()
+    with st.spinner(f"Running 7-day ML forecast for {selected_lga}, {state}..."):
+        wx = fetch_observed_and_forecast(lat, lon)
+        try:
+            ml_fc = run_lga_ml_forecast(state, selected_lga)
+        except Exception as exc:
+            st.warning(f"Live ML forecast notice: {exc}")
+            ml_fc = None
+
+    st.markdown('<div class="main-header">🌊 Project Sentinel: Flood Predictive Intelligence</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="sub-header">7-Day Anticipatory Flood Risk & Early Warning Hub • '
+        f'<strong>{selected_lga} LGA, {state} State</strong></div>',
+        unsafe_allow_html=True,
+    )
+
+    # Top KPI Strip
+    if ml_fc is not None:
+        today_row = ml_fc.iloc[0]
+        peak_row = ml_fc.loc[ml_fc["flood_probability"].idxmax()]
+        prob_txt = f"{today_row['flood_probability']:.1f}% ({today_row['risk_level']})"
+        peak_txt = f"{peak_row['flood_probability']:.1f}% on {peak_row['date']}"
+        rain7_txt = f"{peak_row['rain_7d_sum']:.1f} mm"
+        soil_txt = f"{today_row['soil_moisture_latest']:.2f} m³/m³"
+    else:
+        prob_txt, peak_txt, rain7_txt, soil_txt = "n/a", "n/a", "n/a", "n/a"
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("🎯 Today's ML Flood Risk", prob_txt)
+    c2.metric("📈 7-Day Peak Risk", peak_txt)
+    c3.metric("🌧️ Peak 7-Day Cumulative Rain", rain7_txt)
+    c4.metric("💧 Topsoil Saturation", soil_txt)
+
+    if tier == 2:
+        st.info(
+            f"**NIHSA Priority Basin Notice:** {selected_lga} LGA ({state}) is classified as a high-vulnerability flood basin.",
+            icon="ℹ️",
+        )
+
+    t1, t2, t3, t4, t5 = st.tabs([
+        "📊 Rainfall & History",
+        "🗺️ LGA Risk Map",
+        "🤖 7-Day ML Outlook",
+        "📲 Multilingual Alerts",
+        "🏛️ System Status",
+    ])
+    with t1:
+        show_overview_and_history(loc, wx, history_df)
+    with t2:
+        show_lga_risk_map(loc)
+    with t3:
+        show_ml_forecast_and_validation(loc, ml_fc)
+    with t4:
+        show_multilingual_alerts(loc, ml_fc)
+    with t5:
+        show_project_status()
+
+    st.divider()
+    st.caption(
+        "Project Sentinel • Federal College of Agriculture and Technology, Nabanje • "
+        "Calibrated with NEMA & UN OCHA historical flood datasets and Open-Meteo telemetry."
+    )
+
+
+if __name__ == "__main__":
+    main()
