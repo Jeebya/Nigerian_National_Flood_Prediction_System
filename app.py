@@ -4,11 +4,14 @@ Lead Institution: Federal College of Agriculture and Technology, Nabanje
 """
 
 import hmac
+import math
 import os
 import re
 import time
 from datetime import datetime
+from html import escape
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.express as px
@@ -30,10 +33,10 @@ st.set_page_config(
 # Constants
 # -----------------------------------------------------------------------------
 RISK_COLORS = {
-    "Low": "#10B981",
-    "Moderate": "#F59E0B",
-    "High": "#EA580C",
-    "Critical": "#DC2626",
+    "Low": "#2E9E6A",
+    "Moderate": "#E3A008",
+    "High": "#E8590C",
+    "Critical": "#C92A2A",
 }
 RISK_ORDER = ["Low", "Moderate", "High", "Critical"]
 STATES = sorted(STATE_LGAS.keys())
@@ -82,77 +85,428 @@ MULTILINGUAL_TEMPLATES = {
     },
 }
 
-MINIMAL_CSS = """
+# -----------------------------------------------------------------------------
+# Design tokens
+# The look comes from the thing being measured: a river staff gauge. Every risk
+# reading is drawn as a gauge that fills with water, so the page reads at a glance.
+# -----------------------------------------------------------------------------
+WAT = ZoneInfo("Africa/Lagos")
+NEUTRAL = "#8FA9AB"
+PLOT_FONT = dict(
+    family="Atkinson Hyperlegible, Segoe UI, system-ui, sans-serif",
+    color="#14292D",
+    size=13,
+)
+
+APP_CSS = """
 <style>
-  .block-container {
-      padding-top: 1.1rem;
-      padding-bottom: 2rem;
-      max-width: 820px;
-  }
-  footer {visibility: hidden;}
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap');
 
-  /* Minimalist Header */
-  .sentinel-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 0.4rem;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.25);
-      padding-bottom: 0.65rem;
-      margin-bottom: 0.9rem;
-  }
-  .sentinel-title {
-      font-size: 1.45rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      margin: 0;
-  }
-  .sentinel-loc {
-      font-size: 0.85rem;
-      opacity: 0.75;
-  }
-  .status-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      margin-right: 6px;
-  }
+:root {
+  --river: #0B3A40;
+  --mist: #EAF1EF;
+  --paper: #F7FAF9;
+  --ink: #14292D;
+  --slate: #4F656A;
+  --current: #1F7A8C;
+  --current-deep: #16596A;
+  --rule: rgba(11, 58, 64, 0.16);
+  --display: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --body: 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif;
+}
 
-  /* Clean Flat Metric Tiles */
-  div[data-testid="stMetric"] {
-      background: transparent;
-      border: 1px solid rgba(148, 163, 184, 0.24);
-      border-radius: 12px;
-      padding: 0.7rem 0.9rem;
-  }
-  div[data-testid="stMetricLabel"] {
-      font-size: 0.78rem !important;
-      opacity: 0.75;
-  }
-  div[data-testid="stMetricValue"] {
-      font-size: 1.35rem !important;
-      font-weight: 700 !important;
-  }
+/* ---------- Page ---------- */
+html, body, .stApp, [data-testid="stAppViewContainer"] { background: var(--mist); color-scheme: light; }
+.stApp, .stApp p, .stApp label, .stApp input, .stApp textarea, .stApp button { font-family: var(--body); }
+.stApp, .stApp p, .stApp label { color: var(--ink); }
+header[data-testid="stHeader"] { background: transparent; }
+footer { visibility: hidden; }
+.block-container, [data-testid="stMainBlockContainer"] {
+  max-width: 900px;
+  padding: 1rem 1rem 3rem;
+}
+:focus-visible { outline: 3px solid var(--current); outline-offset: 2px; }
 
-  /* Single-line minimalist action note */
-  .action-line {
-      font-size: 0.86rem;
-      padding: 0.6rem 0.85rem;
-      border-radius: 10px;
-      border: 1px solid rgba(148, 163, 184, 0.24);
-      margin: 0.4rem 0 0.85rem 0;
-  }
+/* ---------- Top bar ---------- */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0.35rem 0 1rem;
+}
+.brand {
+  display: flex; align-items: center; gap: 0.6rem;
+  font-family: var(--display); font-weight: 700; font-size: 1.3rem;
+  letter-spacing: -0.02em; color: var(--river);
+}
+.mark {
+  position: relative; display: inline-block; flex: none;
+  width: 14px; height: 26px; border: 2px solid var(--river);
+  border-radius: 8px; overflow: hidden;
+}
+.mark i { position: absolute; left: 0; right: 0; bottom: 0; height: 58%; background: var(--current); }
+.tagline { font-size: 0.92rem; color: var(--slate); }
 
-  /* Compact 1-row mobile tabs */
-  button[data-baseweb="tab"] {
-      font-size: 0.88rem !important;
-      font-weight: 600 !important;
-      padding: 0.45rem 0.75rem !important;
-  }
+/* ---------- Hero: the one bold moment ---------- */
+.hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) 112px;
+  column-gap: 1.6rem; row-gap: 0.85rem; grid-template-rows: auto auto auto 1fr;
+  background: var(--river); color: #E8F2F0;
+  border-radius: 26px; padding: 1.6rem 1.5rem 1.5rem 1.8rem;
+  margin: 0.4rem 0 1.4rem;
+}
+.hero > * { grid-column: 1; min-width: 0; }
+.hero-where { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 1rem; color: #A9C7C6; }
+.hero-chip {
+  border: 1px solid rgba(232, 242, 240, 0.4); border-radius: 999px;
+  padding: 0.05rem 0.65rem; font-size: 0.82rem; color: #E8F2F0;
+}
+.hero-headline {
+  font-family: var(--display); font-weight: 700; color: #FFFFFF;
+  font-size: clamp(1.9rem, 6.2vw, 2.9rem); line-height: 1.03; letter-spacing: -0.028em;
+}
+.hero-detail { font-size: 1.05rem; line-height: 1.5; color: #CFE3E1; max-width: 34rem; }
+.hero-action {
+  align-self: end; border-left: 4px solid var(--risk); padding: 0.1rem 0 0.1rem 0.9rem;
+  font-size: 1.02rem; line-height: 1.5; color: #FFFFFF; max-width: 36rem;
+}
+.hero-action b { display: block; font-family: var(--display); font-weight: 600; margin-bottom: 0.1rem; }
+.hero-gauge { grid-column: 2; grid-row: 1 / span 4; align-self: start; display: flex; flex-direction: column; gap: 0.4rem; }
+.hero-gauge-cap { font-size: 0.8rem; text-align: center; color: #A9C7C6; }
+
+.gauge { --gh: 232px; display: flex; gap: 0.45rem; padding: 0.55rem 0; }
+.gauge-scale { position: relative; flex: 0 0 1.8rem; height: var(--gh); font-size: 0.72rem; color: #A9C7C6; }
+.gauge-scale span { position: absolute; right: 0; transform: translateY(50%); line-height: 1; }
+.gauge-tube {
+  position: relative; flex: 1; height: var(--gh); box-sizing: border-box; overflow: hidden;
+  border: 1.5px solid rgba(232, 242, 240, 0.6); border-radius: 16px; background: rgba(255, 255, 255, 0.06);
+}
+.gauge-tube::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), rgba(232, 242, 240, 0.3) calc(25% - 1px), rgba(232, 242, 240, 0.3) 25%);
+}
+.gauge-water { position: absolute; left: 0; right: 0; bottom: 0; height: var(--p); background: var(--c); }
+.gauge-water::before {
+  content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 7px; background: var(--c);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='7' viewBox='0 0 28 7'%3E%3Cpath d='M0 7V4Q7 0 14 4T28 4V7Z' fill='black'/%3E%3C/svg%3E");
+          mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='7' viewBox='0 0 28 7'%3E%3Cpath d='M0 7V4Q7 0 14 4T28 4V7Z' fill='black'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat-x; mask-repeat: repeat-x;
+  -webkit-mask-size: 28px 7px; mask-size: 28px 7px;
+  -webkit-mask-position: left bottom; mask-position: left bottom;
+}
+
+@media (max-width: 560px) {
+  .hero { grid-template-columns: minmax(0, 1fr) 84px; grid-template-rows: auto auto auto auto; column-gap: 1rem; padding: 1.25rem 1.1rem 1.25rem 1.25rem; border-radius: 22px; }
+  .hero-gauge { grid-row: 1 / span 2; }
+  .hero-detail, .hero-action { grid-column: 1 / -1; max-width: none; }
+  .gauge { --gh: 150px; }
+  .gauge-scale { flex-basis: 1.5rem; font-size: 0.66rem; }
+}
+
+/* ---------- Key figures: open ledger, no boxes ---------- */
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.9rem 1.5rem; margin: 0 0 0.6rem; }
+.fact { border-top: 2px solid var(--river); padding-top: 0.55rem; min-width: 0; }
+.fact dt { margin: 0; font-size: 0.88rem; color: var(--slate); }
+.fact dd { margin: 0.1rem 0 0; font-family: var(--display); font-weight: 700; font-size: 1.75rem; line-height: 1.15; letter-spacing: -0.02em; color: var(--river); }
+.fact dd small { margin-left: 0.2rem; font-family: var(--body); font-weight: 400; font-size: 0.88rem; letter-spacing: 0; color: var(--slate); }
+.fact-note { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.1rem; font-size: 0.88rem; color: var(--slate); }
+.dot { display: inline-block; flex: none; width: 0.62rem; height: 0.62rem; border-radius: 50%; background: var(--c); }
+.updated { font-size: 0.9rem; color: var(--slate); padding-top: 0.55rem; }
+
+/* ---------- Section headings ---------- */
+.section-title { margin: 0.9rem 0 0.1rem; font-family: var(--display); font-weight: 700; font-size: 1.2rem; letter-spacing: -0.01em; color: var(--river); }
+.section-note { margin-bottom: 0.6rem; font-size: 0.95rem; color: var(--slate); }
+.step { display: flex; align-items: center; gap: 0.7rem; margin: 1.2rem 0 0.4rem; font-family: var(--display); font-weight: 700; font-size: 1.2rem; color: var(--river); }
+.step-n { display: inline-grid; place-items: center; flex: none; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--river); color: #FFFFFF; font-size: 0.95rem; }
+
+/* ---------- Seven-day gauges ---------- */
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.6rem; margin: 0.5rem 0 0.9rem; }
+.day { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; text-align: center; min-width: 0; }
+.day-when, .day-what { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; }
+.day-name { font-family: var(--display); font-weight: 700; font-size: 1rem; color: var(--river); }
+.day-date { font-size: 0.8rem; color: var(--slate); }
+.tube {
+  position: relative; width: 100%; max-width: 58px; height: 170px; overflow: hidden;
+  border: 1.5px solid var(--river); border-radius: 14px; background: var(--paper);
+}
+.tube::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), rgba(11, 58, 64, 0.24) calc(25% - 1px), rgba(11, 58, 64, 0.24) 25%);
+}
+.fill { position: absolute; left: 0; right: 0; bottom: 0; height: var(--p); background: var(--c); }
+.day-pct { font-family: var(--display); font-weight: 700; font-size: 1.1rem; color: var(--ink); }
+.day-level { display: flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; color: var(--slate); }
+.day-rain { font-size: 0.8rem; color: var(--slate); }
+.day.is-today .day-name { color: var(--current-deep); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; margin: 0 0 0.9rem; font-size: 0.88rem; color: var(--slate); }
+.legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
+
+@media (max-width: 560px) {
+  .days { grid-template-columns: 1fr; gap: 0; }
+  .day { display: grid; grid-template-columns: 4.3rem minmax(0, 1fr) 6.6rem; align-items: center; gap: 0.8rem; padding: 0.6rem 0; border-top: 1px solid var(--rule); text-align: left; }
+  .day-when { align-items: flex-start; }
+  .day-what { align-items: flex-start; }
+  .tube { max-width: none; height: 18px; border-radius: 9px; }
+  .tube::after { background-image: repeating-linear-gradient(to right, transparent 0, transparent calc(25% - 1px), rgba(11, 58, 64, 0.24) calc(25% - 1px), rgba(11, 58, 64, 0.24) 25%); }
+  .fill { right: auto; top: 0; height: auto; width: var(--p); }
+}
+
+/* ---------- Ranked list (map tab) ---------- */
+.rank { max-height: 380px; overflow: auto; border-top: 2px solid var(--river); }
+.rank-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 3.4rem; align-items: center; gap: 0.8rem; padding: 0.65rem 0.1rem; border-bottom: 1px solid var(--rule); }
+.rank-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-sub { display: flex; align-items: center; gap: 0.4rem; font-size: 0.84rem; color: var(--slate); }
+.bar { height: 10px; border-radius: 5px; background: rgba(11, 58, 64, 0.1); overflow: hidden; }
+.bar > i { display: block; height: 100%; width: var(--p); background: var(--c); border-radius: 5px; }
+.rank-pct { text-align: right; font-family: var(--display); font-weight: 700; font-size: 1.05rem; }
+
+/* ---------- SMS composer ---------- */
+.meter { height: 6px; margin: 0.3rem 0 0.25rem; border-radius: 3px; background: rgba(11, 58, 64, 0.12); overflow: hidden; }
+.meter > i { display: block; height: 100%; width: var(--p); background: var(--current); }
+.meter-note { font-size: 0.88rem; color: var(--slate); }
+.pills { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.3rem 0 0.7rem; }
+.pill { border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); padding: 0.15rem 0.75rem; font-size: 0.9rem; }
+
+/* ---------- Streamlit widgets, restyled ---------- */
+[data-testid="stWidgetLabel"] p { font-size: 0.9rem; font-weight: 700; color: var(--slate); }
+[data-testid="stCaptionContainer"] { color: var(--slate); }
+div[data-baseweb="select"] > div, div[data-baseweb="input"], div[data-baseweb="textarea"] {
+  background-color: var(--paper); border-color: var(--rule); border-radius: 12px;
+}
+div[data-baseweb="select"] > div { min-height: 48px; }
+div[data-baseweb="input"] > div, div[data-baseweb="textarea"] > div { background-color: var(--paper); }
+input, textarea { color: var(--ink); }
+div[data-baseweb="select"] > div:focus-within, div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-within {
+  border-color: var(--current); box-shadow: 0 0 0 3px rgba(31, 122, 140, 0.25);
+}
+.stButton > button {
+  min-height: 48px; border-radius: 12px; font-weight: 700;
+  border: 1.5px solid var(--river); background: transparent; color: var(--river);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.stButton > button:hover { background: var(--river); color: #FFFFFF; border-color: var(--river); }
+.stButton > button[kind="primary"], .stButton > button[data-testid="stBaseButton-primary"] {
+  background: var(--current-deep); border-color: var(--current-deep); color: #FFFFFF;
+}
+.stButton > button[kind="primary"]:hover, .stButton > button[data-testid="stBaseButton-primary"]:hover { background: var(--river); border-color: var(--river); }
+.stButton > button:disabled { opacity: 0.45; }
+div[data-baseweb="tab-list"] { gap: 0.25rem; border-bottom: 1px solid var(--rule); }
+button[data-baseweb="tab"] { padding: 0.65rem 0.95rem; }
+button[data-baseweb="tab"] p { font-family: var(--display); font-weight: 600; font-size: 1.02rem; color: var(--slate); }
+button[data-baseweb="tab"][aria-selected="true"] p { color: var(--river); }
+div[data-baseweb="tab-highlight"] { background-color: var(--current); height: 3px; }
+div[data-baseweb="tab-border"] { background-color: transparent; }
+div[data-baseweb="tab-panel"] { padding-top: 1rem; }
+[data-testid="stExpander"] { border: 1px solid var(--rule); border-radius: 14px; background: transparent; }
+[data-testid="stExpander"] summary p { font-weight: 700; color: var(--river); }
+.about { font-size: 0.95rem; line-height: 1.6; color: var(--slate); }
+.about b { color: var(--ink); }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rise-y { from { height: 0; } }
+  @keyframes rise-x { from { width: 0; } }
+  .gauge-water { animation: rise-y 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .fill { animation: rise-y 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 70ms); }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 560px) {
+  .fill { animation-name: rise-x; }
+}
 </style>
 """
+
+
+# -----------------------------------------------------------------------------
+# HTML helpers
+# -----------------------------------------------------------------------------
+def h(markup: str) -> str:
+    """Flatten indented HTML so Markdown never mistakes it for a code block."""
+    return "\n".join(line.strip() for line in markup.strip().splitlines() if line.strip())
+
+
+def parse_day(value):
+    try:
+        ts = pd.to_datetime(value)
+        return None if pd.isna(ts) else ts
+    except (ValueError, TypeError):
+        return None
+
+
+def day_label(ts) -> str:
+    return f"{ts:%a} {ts.day} {ts:%b}"
+
+
+def level_dot(level: str) -> str:
+    return f'<i class="dot" style="--c:{RISK_COLORS.get(level, NEUTRAL)}"></i>'
+
+
+def section_html(title: str, note: str = "") -> str:
+    note_html = f'<div class="section-note">{escape(note)}</div>' if note else ""
+    return h(f'<div class="section-title" role="heading" aria-level="3">{escape(title)}</div>{note_html}')
+
+
+def step_html(number: int, title: str) -> str:
+    return h(f'<div class="step"><span class="step-n">{number}</span><span>{escape(title)}</span></div>')
+
+
+def topbar_html() -> str:
+    return h(
+        """
+        <div class="topbar">
+          <div class="brand"><span class="mark" aria-hidden="true"><i></i></span>Project Sentinel</div>
+          <div class="tagline">Flood early warning for Nigerian farming communities</div>
+        </div>
+        """
+    )
+
+
+def gauge_html(pct, color: str, label: str) -> str:
+    level = 0.0 if pct is None else max(0.0, min(100.0, float(pct)))
+    ticks = "".join(f'<span style="bottom:{v}%">{v}</span>' for v in (0, 25, 50, 75, 100))
+    water = '<div class="gauge-water"></div>' if pct is not None else ""
+    return (
+        f'<div class="gauge" role="img" aria-label="{escape(label)}" style="--p:{level:.1f}%;--c:{color}">'
+        f'<div class="gauge-scale" aria-hidden="true">{ticks}</div>'
+        f'<div class="gauge-tube">{water}</div></div>'
+    )
+
+
+def hero_html(loc: dict, ml_fc) -> str:
+    where = escape(f"{loc['lga']}, {loc['state']}")
+    chip = '<span class="hero-chip">High-risk river basin</span>' if loc["tier"] == 2 else ""
+
+    if ml_fc is None:
+        color, pct = NEUTRAL, None
+        headline = "Forecast unavailable"
+        detail = (
+            f"The flood model could not produce a forecast for {escape(loc['lga'])}. "
+            "Use Refresh data below, or try again shortly."
+        )
+        action = "Until the forecast returns, watch local river levels and follow official NEMA or SEMA advisories."
+        aria, caption = "No forecast available", "No forecast"
+    else:
+        today = ml_fc.iloc[0]
+        peak = ml_fc.loc[ml_fc["flood_probability"].idxmax()]
+        level = peak["risk_level"]
+        color = RISK_COLORS.get(level, NEUTRAL)
+        pct = float(peak["flood_probability"])
+        peak_ts = parse_day(peak["date"])
+        peak_day = day_label(peak_ts) if peak_ts is not None else escape(str(peak["date"]))
+        headline = f"{escape(level)} flood risk this week"
+        detail = (
+            f"The highest chance is {pct:.0f}% on {peak_day}. "
+            f"Today it is {float(today['flood_probability']):.0f}%."
+        )
+        action = escape(ACTIONS.get(level, ""))
+        aria, caption = f"Peak flood chance this week: {pct:.0f} percent", "Peak chance this week (%)"
+
+    return h(
+        f"""
+        <div class="hero" style="--risk:{color}">
+          <div class="hero-where"><span>{where}</span>{chip}</div>
+          <div class="hero-headline" role="heading" aria-level="2">{headline}</div>
+          <div class="hero-detail">{detail}</div>
+          <div class="hero-action"><b>What to do</b>{action}</div>
+          <div class="hero-gauge">{gauge_html(pct, color, aria)}<div class="hero-gauge-cap">{caption}</div></div>
+        </div>
+        """
+    )
+
+
+def fact_html(label: str, value: str, unit: str = "", note_html: str = "") -> str:
+    unit_html = f"<small>{escape(unit)}</small>" if unit else ""
+    note = f'<div class="fact-note">{note_html}</div>' if note_html else ""
+    return f'<div class="fact"><dt>{escape(label)}</dt><dd>{escape(value)}{unit_html}</dd>{note}</div>'
+
+
+def facts_html(ml_fc) -> str:
+    if ml_fc is None:
+        cells = [
+            fact_html("Today", "n/a"),
+            fact_html("Peak this week", "n/a"),
+            fact_html("Rain, 7 days", "n/a"),
+            fact_html("Soil moisture", "n/a"),
+        ]
+    else:
+        today = ml_fc.iloc[0]
+        peak = ml_fc.loc[ml_fc["flood_probability"].idxmax()]
+        peak_ts = parse_day(peak["date"])
+        peak_when = day_label(peak_ts) if peak_ts is not None else str(peak["date"])
+        cells = [
+            fact_html("Today", f"{today['flood_probability']:.1f}", "%", f"{level_dot(today['risk_level'])}{escape(today['risk_level'])}"),
+            fact_html("Peak this week", f"{peak['flood_probability']:.1f}", "%", f"{level_dot(peak['risk_level'])}{escape(peak_when)}"),
+            fact_html("Rain, 7 days", f"{peak['rain_7d_sum']:.1f}", "mm", "7-day total at the peak"),
+            fact_html("Soil moisture", f"{today['soil_moisture_latest']:.2f}", "m³/m³", "Latest reading"),
+        ]
+    return h(f'<dl class="facts">{"".join(cells)}</dl>')
+
+
+def legend_html() -> str:
+    items = "".join(f"<span>{level_dot(lvl)}{lvl}</span>" for lvl in RISK_ORDER)
+    return f'<div class="legend">{items}</div>'
+
+
+def days_html(ml_fc) -> str:
+    cells = []
+    for i, row in enumerate(ml_fc.to_dict("records")):
+        prob = float(row["flood_probability"])
+        level = row["risk_level"]
+        color = RISK_COLORS.get(level, NEUTRAL)
+        ts = parse_day(row["date"])
+        name = "Today" if i == 0 else (f"{ts:%a}" if ts is not None else "")
+        date = f"{ts.day} {ts:%b}" if ts is not None else str(row["date"])
+        rain = row.get("rain_1d")
+        rain_txt = f"{float(rain):.1f} mm" if rain is not None and pd.notna(rain) else "no data"
+        aria = escape(f"{name} {date}: {prob:.0f} percent, {level} risk")
+        today_cls = " is-today" if i == 0 else ""
+        cells.append(
+            f'<div class="day{today_cls}" style="--p:{max(0.0, min(100.0, prob)):.0f}%;--c:{color};--i:{i}">'
+            f'<div class="day-when"><span class="day-name">{escape(name)}</span><span class="day-date">{escape(date)}</span></div>'
+            f'<div class="tube" role="img" aria-label="{aria}"><div class="fill"></div></div>'
+            f'<div class="day-what"><span class="day-pct">{prob:.0f}%</span>'
+            f'<span class="day-level">{level_dot(level)}{escape(str(level))}</span>'
+            f'<span class="day-rain">{rain_txt}</span></div></div>'
+        )
+    return f'<div class="days">{"".join(cells)}</div>'
+
+
+def rank_html(map_df) -> str:
+    rows = []
+    for r in map_df.sort_values("Risk (%)", ascending=False).to_dict("records"):
+        prob = float(r["Risk (%)"])
+        level = r["Level"]
+        color = RISK_COLORS.get(level, NEUTRAL)
+        ts = parse_day(r["Peak Date"]) if r["Peak Date"] != "Prior" else None
+        sub = f"{level}, peak {day_label(ts)}" if ts is not None else f"{level}, estimated from past floods"
+        rows.append(
+            f'<div class="rank-row" style="--p:{max(0.0, min(100.0, prob)):.0f}%;--c:{color}">'
+            f'<div><div class="rank-name">{escape(str(r["LGA"]))}</div>'
+            f'<div class="rank-sub">{level_dot(level)}{escape(sub)}</div></div>'
+            f'<div class="bar" aria-hidden="true"><i></i></div>'
+            f'<div class="rank-pct">{prob:.0f}%</div></div>'
+        )
+    return f'<div class="rank">{"".join(rows)}</div>'
+
+
+def meter_html(used: int, limit: int) -> str:
+    share = min(100.0, 100.0 * used / limit) if limit else 0.0
+    color = "var(--current)" if used < limit else RISK_COLORS["High"]
+    note = f"{used} of {limit} characters" + (" (limit reached)" if used >= limit else "")
+    return h(
+        f'<div class="meter" style="--p:{share:.0f}%"><i style="background:{color}"></i></div>'
+        f'<div class="meter-note">{note}</div>'
+    )
+
+
+def style_bars(fig, height: int):
+    fig.update_layout(
+        height=height,
+        font=PLOT_FONT,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        dragmode=False,
+        hoverlabel=dict(font=PLOT_FONT, bgcolor="#FFFFFF"),
+    )
+    fig.update_xaxes(showgrid=False, linecolor="rgba(11,58,64,0.35)", ticks="outside", tickcolor="rgba(11,58,64,0.35)", fixedrange=True)
+    fig.update_yaxes(gridcolor="rgba(11,58,64,0.10)", zeroline=False, fixedrange=True)
+    return fig
 
 
 def find_events_csv() -> str | None:
@@ -226,7 +580,7 @@ def fetch_observed_and_forecast(lat: float, lon: float):
     return {
         "past": daily[daily["date"] < today].reset_index(drop=True),
         "future": daily[daily["date"] >= today].reset_index(drop=True),
-        "fetched_at": datetime.now(),
+        "fetched_at": datetime.now(WAT),
     }
 
 
@@ -282,53 +636,48 @@ def dispatcher_unlocked() -> bool:
 
 
 # -----------------------------------------------------------------------------
-# Minimalist Tab Views
+# Tab Views
 # -----------------------------------------------------------------------------
 def tab_forecast(loc, ml_fc):
     if ml_fc is None:
         st.warning("Forecast temporarily unavailable.")
         return
 
-    fig = go.Figure(
-        go.Bar(
-            x=ml_fc["date"],
-            y=ml_fc["flood_probability"],
-            marker_color=[RISK_COLORS.get(lvl, "#64748B") for lvl in ml_fc["risk_level"]],
-            text=[f"{p:.0f}%" for p in ml_fc["flood_probability"]],
-            textposition="outside",
-        )
+    st.markdown(
+        section_html(
+            "Chance of flooding, day by day",
+            f"Each gauge shows how likely flooding is in {loc['lga']} on that day.",
+        ),
+        unsafe_allow_html=True,
     )
-    fig.update_layout(
-        height=270,
-        margin=dict(t=20, b=10, l=0, r=0),
-        xaxis_title=None,
-        yaxis_title="Flood Risk (%)",
-        yaxis_range=[0, 108],
-        dragmode=False,
-    )
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    st.markdown(h(days_html(ml_fc) + legend_html()), unsafe_allow_html=True)
 
-    compact_df = ml_fc.rename(
-        columns={
-            "date": "Date",
-            "rain_1d": "Rain (mm)",
-            "rain_7d_sum": "7d Rain (mm)",
-            "soil_moisture_latest": "Soil",
-            "flood_probability": "Risk (%)",
-            "risk_level": "Level",
-        }
-    )[["Date", "Risk (%)", "Level", "Rain (mm)", "7d Rain (mm)"]]
-    st.dataframe(compact_df, use_container_width=True, hide_index=True)
+    with st.expander("See the daily numbers"):
+        compact_df = ml_fc.rename(
+            columns={
+                "date": "Date",
+                "rain_1d": "Rain (mm)",
+                "rain_7d_sum": "7d Rain (mm)",
+                "soil_moisture_latest": "Soil",
+                "flood_probability": "Risk (%)",
+                "risk_level": "Level",
+            }
+        )[["Date", "Risk (%)", "Level", "Rain (mm)", "7d Rain (mm)"]]
+        st.dataframe(compact_df, use_container_width=True, hide_index=True)
 
     metrics = get_ml_engine().metrics or {}
     if metrics:
         st.caption(
-            f"Ensemble RF+GB • 5-Fold ROC-AUC: {metrics.get('roc_auc', 0):.3f} • "
-            f"F1: {metrics.get('f1_score', 0):.3f} ({metrics.get('samples_total', 0)} training windows)"
+            f"Random Forest and Gradient Boosting ensemble. 5-fold ROC-AUC {metrics.get('roc_auc', 0):.3f}, "
+            f"F1 {metrics.get('f1_score', 0):.3f}, from {metrics.get('samples_total', 0)} training windows."
         )
 
 
 def tab_telemetry(loc, wx, history_df):
+    st.markdown(
+        section_html("Rainfall, past 7 days and next 7 days", "Grey bars are measured rain. Blue bars are forecast rain."),
+        unsafe_allow_html=True,
+    )
     if wx is None:
         st.warning("Live rainfall telemetry temporarily unavailable.")
     else:
@@ -341,29 +690,41 @@ def tab_telemetry(loc, wx, history_df):
             x="date",
             y="rain_mm",
             color="Period",
-            color_discrete_map={"Observed": "#94A3B8", "Forecast": "#0F4C3A"},
+            color_discrete_map={"Observed": "#9FB6BA", "Forecast": "#1F7A8C"},
             labels={"date": "", "rain_mm": "Rain (mm)", "Period": ""},
         )
+        fig.update_traces(hovertemplate="%{x|%a %d %b}<br>%{y:.1f} mm<extra></extra>")
+        style_bars(fig, 270)
         fig.update_layout(
-            height=265,
             margin=dict(t=10, b=10, l=0, r=0),
-            legend=dict(orientation="h", y=1.12),
-            dragmode=False,
+            legend=dict(orientation="h", y=1.14, x=0, title_text=""),
+            bargap=0.25,
         )
+        fig.update_xaxes(tickformat="%d %b", dtick=2 * 86400000)
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-        st.caption(f"Open-Meteo telemetry • Updated {wx['fetched_at']:%H:%M} WAT")
+        st.caption(f"Source: Open-Meteo. Updated {wx['fetched_at']:%H:%M} WAT.")
 
     state_hist = history_df[history_df["state"].str.lower() == loc["state"].lower()].copy()
-    st.markdown(f"**Historical Flood Records ({loc['state']})**")
+    st.markdown(section_html(f"Past floods in {loc['state']}"), unsafe_allow_html=True)
     if state_hist.empty:
         st.caption(f"No recorded events for {loc['state']} in the NEMA/UN OCHA subset.")
-    else:
-        disp = state_hist.assign(
-            Date=state_hist["event_date"].dt.strftime("%Y-%m-%d"),
-            LGA=state_hist["lga"],
-            Affected=state_hist["affected_pop"],
-        )[["Date", "LGA", "Affected"]]
-        st.dataframe(disp, use_container_width=True, hide_index=True)
+        return
+
+    affected = pd.to_numeric(state_hist["affected_pop"], errors="coerce").fillna(0)
+    st.caption(
+        f"{len(state_hist)} recorded events, affecting {int(affected.sum()):,} people in total."
+    )
+    disp = pd.DataFrame({
+        "Date": state_hist["event_date"].dt.strftime("%Y-%m-%d"),
+        "LGA": state_hist["lga"],
+        "Affected": affected.astype(int),
+    })
+    column_config = {}
+    if hasattr(st, "column_config"):
+        column_config["Affected"] = st.column_config.ProgressColumn(
+            "People affected", format="%d", min_value=0, max_value=max(int(affected.max()), 1)
+        )
+    st.dataframe(disp, use_container_width=True, hide_index=True, column_config=column_config)
 
 
 def tab_map(loc):
@@ -398,6 +759,13 @@ def tab_map(loc):
     scatter_fn = getattr(px, "scatter_map", None) or px.scatter_mapbox
     style_key = "map_style" if hasattr(px, "scatter_map") else "mapbox_style"
 
+    st.markdown(
+        section_html(
+            f"Where flooding is most likely in {loc['state']}",
+            "Larger dots mean a higher chance at each LGA's peak day this week.",
+        ),
+        unsafe_allow_html=True,
+    )
     fig = scatter_fn(
         map_df,
         lat="lat",
@@ -410,18 +778,21 @@ def tab_map(loc):
         color_discrete_map=RISK_COLORS,
         category_orders={"Level": RISK_ORDER},
         zoom=6.5,
-        height=320,
+        height=340,
         center={"lat": loc["lat"], "lon": loc["lon"]},
         **{style_key: "carto-positron"},
     )
-    fig.update_layout(margin=dict(r=0, t=0, l=0, b=0), legend=dict(orientation="h", y=1.02))
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-    st.dataframe(
-        map_df[["LGA", "Level", "Risk (%)", "Peak Date"]].sort_values("Risk (%)", ascending=False),
-        use_container_width=True,
-        hide_index=True,
+    fig.update_traces(marker=dict(opacity=0.88))
+    fig.update_layout(
+        font=PLOT_FONT,
+        margin=dict(r=0, t=0, l=0, b=0),
+        legend=dict(
+            orientation="h", yanchor="bottom", y=0.01, xanchor="left", x=0.01,
+            bgcolor="rgba(247,250,249,0.9)", title_text="",
+        ),
     )
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    st.markdown(rank_html(map_df), unsafe_allow_html=True)
 
 
 def tab_alerts(loc, ml_fc):
@@ -432,42 +803,58 @@ def tab_alerts(loc, ml_fc):
     else:
         peak_level, peak_prob = "Low", 0.0
 
+    st.markdown(step_html(1, "Write the message"), unsafe_allow_html=True)
     c1, c2 = st.columns(2)
     with c1:
         lang = st.selectbox("Language", list(MULTILINGUAL_TEMPLATES.keys()))
     with c2:
         tier = st.selectbox("Severity", RISK_ORDER, index=RISK_ORDER.index(peak_level))
 
-    draft_msg = MULTILINGUAL_TEMPLATES[lang][tier].format(
+    full_msg = MULTILINGUAL_TEMPLATES[lang][tier].format(
         lga=loc["lga"], state=loc["state"], prob=f"{peak_prob:.0f}"
-    )[:SMS_MAX_CHARS]
+    )
+    draft_msg = full_msg[:SMS_MAX_CHARS]
+    if len(full_msg) > SMS_MAX_CHARS:
+        st.warning(
+            f"This template is {len(full_msg)} characters, so it was cut to {SMS_MAX_CHARS} to fit one SMS. "
+            "Check how the message ends before you send it."
+        )
 
     message = st.text_area(
-        f"2G SMS Preview ({len(draft_msg)}/{SMS_MAX_CHARS} chars)",
+        "Message (you can edit it)",
         value=draft_msg,
         max_chars=SMS_MAX_CHARS,
-        height=95,
+        height=110,
     )
+    st.markdown(meter_html(len(message), SMS_MAX_CHARS), unsafe_allow_html=True)
 
+    st.markdown(step_html(2, "Send it to people"), unsafe_allow_html=True)
     if not dispatcher_unlocked():
         return
 
     numbers_raw = st.text_input(
-        "Recipient phone(s)",
+        "Recipient phone numbers",
         placeholder="08030000000, 08060000000",
     )
     parsed = [n for n in re.split(r"[,\n]", numbers_raw) if n.strip()]
     valid = list(dict.fromkeys([v for v in (normalise_ng_number(n) for n in parsed) if v]))
     invalid = [n.strip() for n in parsed if not normalise_ng_number(n)]
 
+    if valid:
+        pills = "".join(f'<span class="pill">{escape(v)}</span>' for v in valid)
+        st.markdown(f'<div class="pills">{pills}</div>', unsafe_allow_html=True)
     if invalid:
         st.warning("Skipped invalid number(s): " + ", ".join(invalid))
+    if len(valid) > SMS_MAX_RECIPIENTS:
+        st.warning(f"You can send to at most {SMS_MAX_RECIPIENTS} numbers at a time.")
 
     wait = SMS_COOLDOWN_SECONDS - (time.time() - st.session_state.get("last_send", 0))
+    if wait > 0:
+        st.caption(f"You can send the next alert in {math.ceil(wait)} seconds.")
     blocked = not valid or not message.strip() or len(valid) > SMS_MAX_RECIPIENTS or wait > 0
     confirm = st.checkbox(f"Confirm send to {len(valid)} recipient(s)")
 
-    if st.button("Send SMS Alert", type="primary", disabled=blocked or not confirm, use_container_width=True):
+    if st.button("Send SMS alert", type="primary", disabled=blocked or not confirm, use_container_width=True):
         with st.spinner("Sending..."):
             ok, details = send_sms(valid, message.strip())
         st.session_state.last_send = time.time()
@@ -483,39 +870,20 @@ def tab_alerts(loc, ml_fc):
 # Main Entrypoint
 # -----------------------------------------------------------------------------
 def main():
-    st.markdown(MINIMAL_CSS, unsafe_allow_html=True)
+    st.markdown(APP_CSS, unsafe_allow_html=True)
+    st.markdown(topbar_html(), unsafe_allow_html=True)
 
-    # Top minimalist header
-    st.markdown(
-        """
-        <div class="sentinel-top">
-          <div class="sentinel-title">🌊 Project Sentinel</div>
-          <div class="sentinel-loc">Nigerian Flood Early Warning</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # Inline Location Selectors (mobile-friendly, no hidden sidebar required)
     col_s, col_l = st.columns(2)
     with col_s:
-        state = st.selectbox("State", STATES, index=STATES.index("Kogi"))
+        state = st.selectbox("State", STATES, index=STATES.index("Kogi") if "Kogi" in STATES else 0)
     with col_l:
         lga_options = [item[0] for item in STATE_LGAS[state]]
-        selected_lga = st.selectbox("LGA", lga_options)
+        selected_lga = st.selectbox("Local government area (LGA)", lga_options)
 
     lat, lon, tier = next(
         (la, lo, tr) for lg, la, lo, tr in STATE_LGAS[state] if lg == selected_lga
     )
     loc = {"state": state, "lga": selected_lga, "lat": lat, "lon": lon, "tier": tier}
-
-    # Optional subtle sidebar refresh
-    with st.sidebar:
-        st.markdown("**Project Sentinel**")
-        if st.button("Refresh Live Data", use_container_width=True):
-            fetch_observed_and_forecast.clear()
-            run_lga_ml_forecast.clear()
-            st.rerun()
 
     history_df = load_nema_history()
     with st.spinner("Updating forecast..."):
@@ -526,40 +894,19 @@ def main():
             st.warning(f"Forecast notice: {exc}")
             ml_fc = None
 
-    # 2x2 Mobile-First KPI Grid
-    if ml_fc is not None:
-        today_row = ml_fc.iloc[0]
-        peak_row = ml_fc.loc[ml_fc["flood_probability"].idxmax()]
-        peak_lvl = peak_row["risk_level"]
-        today_txt = f"{today_row['flood_probability']:.1f}% ({today_row['risk_level']})"
-        peak_txt = f"{peak_row['flood_probability']:.1f}% ({peak_row['date'][5:]})"
-        rain_txt = f"{peak_row['rain_7d_sum']:.1f} mm"
-        soil_txt = f"{today_row['soil_moisture_latest']:.2f} m³/m³"
-    else:
-        peak_lvl = "Low"
-        today_txt, peak_txt, rain_txt, soil_txt = "n/a", "n/a", "n/a", "n/a"
+    st.markdown(hero_html(loc, ml_fc), unsafe_allow_html=True)
+    st.markdown(facts_html(ml_fc), unsafe_allow_html=True)
 
-    r1c1, r1c2 = st.columns(2)
-    r1c1.metric("Today's Risk", today_txt)
-    r1c2.metric("7-Day Peak", peak_txt)
+    note_col, btn_col = st.columns([3, 2])
+    with note_col:
+        updated = f"Rain data updated {wx['fetched_at']:%H:%M} WAT." if wx else "Live rain data is unavailable."
+        st.markdown(f'<div class="updated">{updated}</div>', unsafe_allow_html=True)
+    with btn_col:
+        if st.button("Refresh data", use_container_width=True):
+            fetch_observed_and_forecast.clear()
+            run_lga_ml_forecast.clear()
+            st.rerun()
 
-    r2c1, r2c2 = st.columns(2)
-    r2c1.metric("7-Day Rain", rain_txt)
-    r2c2.metric("Soil Moisture", soil_txt)
-
-    basin_tag = " • High-risk river basin" if tier == 2 else ""
-    dot_color = RISK_COLORS[peak_lvl]
-    st.markdown(
-        f"""
-        <div class="action-line">
-          <span class="status-dot" style="background:{dot_color};"></span>
-          <strong>{peak_lvl} Risk{basin_tag}:</strong> {ACTIONS[peak_lvl]}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # 4 short tabs that fit cleanly across a single mobile row
     t1, t2, t3, t4 = st.tabs(["Forecast", "Telemetry", "Map", "Alerts"])
     with t1:
         tab_forecast(loc, ml_fc)
@@ -571,12 +918,15 @@ def main():
         tab_alerts(loc, ml_fc)
 
     with st.expander("About Project Sentinel"):
-        st.caption(
-            "**Lead Institution:** Federal College of Agriculture and Technology, Nabanje (TETFAIR 2027)\n\n"
-            "**Team:** Sada Dansabo (Team Lead), Mus'ab Abdussamad Umar (Assistant Technical Lead), "
-            "Umar Faruk Lawal (Business Development Lead)\n\n"
-            "**Stack:** NEMA & UN OCHA flood archives, Open-Meteo telemetry, Soft-Voting Random Forest + "
-            "Gradient Boosting ensemble, and Africa's Talking 2G SMS gateway."
+        st.markdown(
+            '<div class="about">'
+            "<b>Lead institution:</b> Federal College of Agriculture and Technology, Nabanje (TETFAIR 2027)<br><br>"
+            "<b>Team:</b> Sada Dansabo (Team Lead), Mus'ab Abdussamad Umar (Assistant Technical Lead), "
+            "Umar Faruk Lawal (Business Development Lead)<br><br>"
+            "<b>Stack:</b> NEMA and UN OCHA flood archives, Open-Meteo telemetry, a soft-voting Random Forest and "
+            "Gradient Boosting ensemble, and the Africa's Talking 2G SMS gateway."
+            "</div>",
+            unsafe_allow_html=True,
         )
 
 
